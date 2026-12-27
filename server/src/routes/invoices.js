@@ -26,6 +26,14 @@ function getInvoice(id) {
   return invoiceDTO(row);
 }
 
+function assertNonNegativeNumber(value, label) {
+  const num = Number(value ?? 0);
+  if (!Number.isFinite(num) || num < 0) {
+    throw badRequest(`${label} phải là số không âm.`);
+  }
+  return num;
+}
+
 function buildInvoiceValues({
   roomFee,
   electricityStart,
@@ -35,21 +43,29 @@ function buildInvoiceValues({
   electricityPrice = ELECTRICITY_PRICE,
   waterPrice = WATER_PRICE,
 }) {
+  const safeRoomFee = assertNonNegativeNumber(roomFee, 'Tiền phòng');
+  const safeElecStart = assertNonNegativeNumber(electricityStart, 'Chỉ số điện đầu');
+  const safeElecEnd = assertNonNegativeNumber(electricityEnd, 'Chỉ số điện cuối');
+  const safeWaterStart = assertNonNegativeNumber(waterStart, 'Chỉ số nước đầu');
+  const safeWaterEnd = assertNonNegativeNumber(waterEnd, 'Chỉ số nước cuối');
+  const safeElecPrice = assertNonNegativeNumber(electricityPrice, 'Đơn giá điện');
+  const safeWaterPrice = assertNonNegativeNumber(waterPrice, 'Đơn giá nước');
+
   const calculated = calculateInvoice({
-    roomFee,
-    electricityStart,
-    electricityEnd,
-    waterStart,
-    waterEnd,
-    electricityPrice,
-    waterPrice,
+    roomFee: safeRoomFee,
+    electricityStart: safeElecStart,
+    electricityEnd: safeElecEnd,
+    waterStart: safeWaterStart,
+    waterEnd: safeWaterEnd,
+    electricityPrice: safeElecPrice,
+    waterPrice: safeWaterPrice,
   });
   return {
     ...calculated,
-    electricityStart: Number(electricityStart ?? 0),
-    electricityEnd: Number(electricityEnd ?? 0),
-    waterStart: Number(waterStart ?? 0),
-    waterEnd: Number(waterEnd ?? 0),
+    electricityStart: safeElecStart,
+    electricityEnd: safeElecEnd,
+    waterStart: safeWaterStart,
+    waterEnd: safeWaterEnd,
   };
 }
 
@@ -242,6 +258,9 @@ router.put('/:id', authorize('manager', 'admin'), (req, res) => {
   const id = Number(req.params.id);
   const current = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
   if (!current) throw notFound('Không tìm thấy hóa đơn.');
+  if (current.status === 'paid') {
+    throw conflict('Hóa đơn đã thanh toán không thể chỉnh sửa.');
+  }
 
   const body = req.body || {};
   const values = buildInvoiceValues({

@@ -4,6 +4,7 @@ import { authenticate, authorize } from '../middleware.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { contractDTO, contractEventDTO, invoiceDTO } from '../serializers.js';
 import { addMonths, createContract, logContractEvent, today } from '../contracts.js';
+import { closePendingTransfersForContract } from '../transferService.js';
 
 const router = Router();
 router.use(authenticate);
@@ -239,6 +240,10 @@ router.post('/:id/terminate', authorize('manager', 'admin'), (req, res) => {
       note: body.reason || 'Trả phòng.',
       createdBy: req.userRow.id,
     });
+    closePendingTransfersForContract(contract.id, {
+      reason: 'Hợp đồng đã trả phòng và kết thúc.',
+      reviewedBy: req.userRow.id,
+    });
   });
 
   res.json({ contract: getContract(contract.id) });
@@ -281,6 +286,10 @@ router.post('/:id/change-room', authorize('manager', 'admin'), (req, res) => {
       newBedId: bedId,
       note: req.body?.note || 'Chuyển phòng.',
       createdBy: req.userRow.id,
+    });
+    closePendingTransfersForContract(contract.id, {
+      reason: 'Sinh viên đã chuyển sang phòng/giường khác.',
+      reviewedBy: req.userRow.id,
     });
   });
 

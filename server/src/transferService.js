@@ -251,3 +251,80 @@ export function applyRejection(transferId, { reviewNote = null, reviewedBy = nul
 
   return getTransfer(transfer.id);
 }
+
+/**
+ * Đóng mọi tin nhượng chỗ đang mở, từ chối các yêu cầu nhận chỗ đang chờ
+ * và hủy các yêu cầu nhượng trực tiếp đang chờ gắn với một hợp đồng.
+ * Phải được gọi bên trong transaction của thao tác trả phòng / chuyển phòng.
+ */
+export function closePendingTransfersForContract(
+  contractId,
+  { reason = 'Hợp đồng đã thay đổi hoặc kết thúc.', reviewedBy = null } = {},
+) {
+  const openListings = db
+    .prepare(
+      "SELECT id, student_id, title FROM transfer_listings WHERE contract_id = ? AND status = 'open'",
+    )
+    .all(Number(contractId));
+
+  for (const listing of openListings) {
+    db.prepare(
+      `UPDATE transfer_listings
+       SET status = 'closed', closed_at = datetime('now'), updated_at = datetime('now')
+       WHERE id = ?`,
+    ).run(listing.id);
+
+    const pendingRequests = db
+      .prepare(
+        "SELECT id, requester_id FROM transfer_requests WHERE listing_id = ? AND status = 'pending'",
+      )
+      .all(listing.id);
+
+    for (const request of pendingRequests) {
+      db.prepare(
+        `UPDATE transfer_requests
+         SET status = 'rejected', review_note = ?, reviewed_by = ?, reviewed_at = datetime('now')
+         WHERE id = ?`,
+      ).run(reason, reviewedBy, request.id);
+      notifyStudent(
+        request.requester_id,
+        'Tin nhượng chỗ đã được đóng',
+        `Tin "${listing.title}" bạn gửi yêu cầu đã tự động đóng. Lý do: ${reason}`,
+        reviewedBy,
+      );
+    }
+
+    notifyStudent(
+      listing.student_id,
+      'Tin nhượng chỗ đã tự động đóng',
+      `Tin "${listing.title}" của bạn đã tự động đóng. Lý do: ${reason}`,
+      reviewedBy,
+    );
+  }
+
+  const pendingTransfers = db
+    .prepare(
+      "SELECT id, from_student_id, to_student_id FROM bed_transfers WHERE contract_id = ? AND status = 'pending'",
+    )
+    .all(Number(contractId));
+
+  for (const transfer of pendingTransfers) {
+    db.prepare(
+      `UPDATE bed_transfers
+       SET status = 'cancelled', review_note = ?, reviewed_by = ?, reviewed_at = datetime('now')
+       WHERE id = ?`,
+    ).run(reason, reviewedBy, transfer.id);
+    notifyStudent(
+      transfer.from_student_id,
+      'Yêu cầu nhượng chỗ đã tự động hủy',
+      `Yêu cầu nhượng chỗ #${transfer.id} của bạn đã tự động hủy. Lý do: ${reason}`,
+      reviewedBy,
+    );
+    notifyStudent(
+      transfer.to_student_id,
+      'Yêu cầu nhượng chỗ đã bị hủy',
+      `Yêu cầu nhượng chỗ #${transfer.id} bạn sắp nhận đã tự động hủy. Lý do: ${reason}`,
+      reviewedBy,
+    );
+  }
+}

@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { conflict } from './errors.js';
 
 export function today() {
   return new Date().toISOString().slice(0, 10);
@@ -76,6 +77,18 @@ export function getActiveContractByStudent(studentId) {
   return db
     .prepare("SELECT * FROM contracts WHERE student_id = ? AND status = 'active' ORDER BY id DESC")
     .get(studentId);
+}
+
+export function assertBuildingGenderMatch(student, bed) {
+  if (
+    bed.building_gender &&
+    bed.building_gender !== 'mixed' &&
+    student.gender !== bed.building_gender
+  ) {
+    throw conflict(
+      `Tòa nhà ${bed.building_code} chỉ dành cho ${bed.building_gender === 'male' ? 'nam' : 'nữ'}.`,
+    );
+  }
 }
 
 export function getContractRoomBed(contract) {

@@ -1,8 +1,8 @@
 import express, { Router } from 'express';
 import { db } from '../db.js';
 import { authenticate, authorize } from '../middleware.js';
-import { badRequest, conflict, notFound } from '../errors.js';
-import { studentDTO } from '../serializers.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { studentDTO, studentPublicDTO } from '../serializers.js';
 import {
   EXCEL_MIME,
   buildTemplateWorkbook,
@@ -45,6 +45,17 @@ const STATUSES = ['active', 'inactive'];
 router.get('/', (req, res) => {
   const where = [];
   const params = [];
+  const isStudentRole = req.user.role === 'student';
+  const isTransferCandidateQuery =
+    isStudentRole &&
+    String(req.query.resident) === 'false' &&
+    String(req.query.status) === 'active';
+
+  if (isStudentRole && !isTransferCandidateQuery) {
+    if (!req.userRow.student_id) return res.json({ students: [] });
+    where.push('s.id = ?');
+    params.push(req.userRow.student_id);
+  }
   if (req.query.q) {
     const like = `%${String(req.query.q).trim()}%`;
     where.push('(s.mssv LIKE ? OR s.full_name LIKE ? OR s.class_name LIKE ?)');
@@ -63,7 +74,8 @@ router.get('/', (req, res) => {
 
   const sql = `${STUDENT_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
                ORDER BY s.mssv`;
-  res.json({ students: db.prepare(sql).all(...params).map(studentDTO) });
+  const mapper = isTransferCandidateQuery ? studentPublicDTO : studentDTO;
+  res.json({ students: db.prepare(sql).all(...params).map(mapper) });
 });
 
 router.get('/import/template', authorize('manager', 'admin'), async (_req, res, next) => {
@@ -96,7 +108,11 @@ router.post(
 );
 
 router.get('/:id', (req, res) => {
-  res.json({ student: getStudent(Number(req.params.id)) });
+  const targetId = Number(req.params.id);
+  if (req.user.role === 'student' && targetId !== Number(req.userRow.student_id)) {
+    throw forbidden('Bạn chỉ có thể xem hồ sơ của chính mình.');
+  }
+  res.json({ student: getStudent(targetId) });
 });
 
 router.post('/', authorize('manager', 'admin'), (req, res) => {

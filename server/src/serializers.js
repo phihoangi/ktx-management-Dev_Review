@@ -89,6 +89,17 @@ export function studentDTO(row) {
   };
 }
 
+export function studentPublicDTO(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    mssv: row.mssv,
+    fullName: row.full_name,
+    gender: row.gender,
+    className: row.class_name,
+  };
+}
+
 export function applicationDTO(row) {
   if (!row) return null;
   return {
